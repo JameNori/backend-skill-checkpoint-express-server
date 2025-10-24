@@ -10,7 +10,7 @@ app.use("/questions", questionRouter);
 app.use("/questions/:questionId/answers", answerRouter);
 
 app.get("/test", (req, res) => {
-  return res.json("Server APInorinori is working 🚀");
+  return res.json("Server API is working 🚀");
 });
 
 app.listen(port, () => {
