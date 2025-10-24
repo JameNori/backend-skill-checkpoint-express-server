@@ -1,6 +1,7 @@
 import { Router } from "express";
 import connectionPool from "../utils/db.mjs";
 import questionValidation from "../middleware/question.validation.mjs";
+import questionUpdateValidation from "../middleware/questionupdate.validation.mjs";
 
 const questionRouter = Router();
 
@@ -27,8 +28,6 @@ questionRouter.post("/", questionValidation, async (req, res) => {
     console.error("Database error:", error);
     return res.status(500).json({
       message: "Unable to create question.",
-      //   error: error.message,
-      //   details: error.detail || "No additional details",
     });
   }
 });
@@ -114,59 +113,80 @@ questionRouter.get("/:questionId", async (req, res) => {
   }
 });
 
-questionRouter.put("/:questionId", questionValidation, async (req, res) => {
-  try {
-    const questionIdFromClient = req.params.questionId;
-    const updatedQuestion = req.body;
-    if (
-      !updatedQuestion.title ||
-      !updatedQuestion.description ||
-      !updatedQuestion.category
-    ) {
-      return res.status(400).json({
-        message: "Invalid request data.",
+questionRouter.put(
+  "/:questionId",
+  questionUpdateValidation,
+  async (req, res) => {
+    try {
+      const questionIdFromClient = req.params.questionId;
+      const updatedQuestion = req.body;
+      if (!updatedQuestion.title || !updatedQuestion.description) {
+        return res.status(400).json({
+          message: "Invalid request data.",
+        });
+      }
+      const result = await connectionPool.query(
+        "UPDATE questions SET title = $2, description = $3 WHERE id = $1",
+        [
+          questionIdFromClient,
+          updatedQuestion.title,
+          updatedQuestion.description,
+        ]
+      );
+      if (result.rowCount === 0) {
+        return res.status(404).json({
+          message: "Question not found.",
+        });
+      }
+      return res.status(200).json({
+        message: "Question updated successfully.",
+      });
+    } catch (error) {
+      return res.status(500).json({
+        message: "Unable to fetch questions.",
       });
     }
-    const result = await connectionPool.query(
-      "UPDATE questions SET title = $2, description = $3, category = $4 WHERE id = $1",
-      [
-        questionIdFromClient,
-        updatedQuestion.title,
-        updatedQuestion.description,
-        updatedQuestion.category,
-      ]
-    );
-    if (result.rowCount === 0) {
-      return res.status(404).json({
-        message: "Question not found.",
-      });
-    }
-    return res.status(200).json({
-      message: "Question updated successfully.",
-    });
-  } catch (error) {
-    return res.status(500).json({
-      message: "Unable to fetch questions.",
-    });
   }
-});
+);
 
 questionRouter.delete("/:questionId", async (req, res) => {
   try {
     const questionIdFromClient = req.params.questionId;
-    const result = await connectionPool.query(
-      "DELETE FROM questions WHERE id = $1",
-      [questionIdFromClient]
-    );
-    if (result.rowCount === 0) {
-      return res.status(404).json({
-        message: "Question not found.",
+
+    // เริ่ม transaction
+    const client = await connectionPool.connect();
+    try {
+      await client.query("BEGIN");
+
+      // ลบ answers ที่เกี่ยวข้องก่อน
+      await client.query("DELETE FROM answers WHERE question_id = $1", [
+        questionIdFromClient,
+      ]);
+
+      // ลบ question
+      const result = await client.query("DELETE FROM questions WHERE id = $1", [
+        questionIdFromClient,
+      ]);
+
+      if (result.rowCount === 0) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({
+          message: "Question not found.",
+        });
+      }
+
+      await client.query("COMMIT");
+      return res.status(200).json({
+        message: "Question post has been deleted successfully",
       });
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
     }
-    return res.status(200).json({
-      message: "Question post has been deleted successfully",
-    });
   } catch (error) {
+    console.error("Delete error:", error);
     return res.status(500).json({
       message: "Unable to delete question.",
     });

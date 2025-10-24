@@ -19,7 +19,7 @@ const questionValidation = (req, res, next) => {
   
     if (body.description.length < 10 || body.description.length > 100) {
       return res.status(400).json({
-        message: "Description must be between 500 and 1000 characters",
+        message: "Description must be between 10 and 100 characters",
       });
     }
   
